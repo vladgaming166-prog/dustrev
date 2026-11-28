@@ -15,6 +15,27 @@ static func muzzle_at(parent: Node, pos: Vector3, dir: Vector3) -> void:
 	flash.shadow_enabled = false
 	parent.add_child(flash)
 	flash.global_position = pos
+	var cone := MeshInstance3D.new()
+	var cone_mesh := CylinderMesh.new()
+	cone_mesh.top_radius = 0.01
+	cone_mesh.bottom_radius = 0.045
+	cone_mesh.height = 0.16
+	cone.mesh = cone_mesh
+	var cone_mat := StandardMaterial3D.new()
+	cone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cone_mat.albedo_color = Color(1.0, 0.78, 0.4, 0.8)
+	cone_mat.emission_enabled = true
+	cone_mat.emission = Color(1.0, 0.7, 0.3)
+	cone_mat.emission_energy_multiplier = 4.0
+	cone.material_override = cone_mat
+	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flash.add_child(cone)
+	cone.global_position = pos + dir * 0.08
+	var aim := dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	var up := Vector3.UP if absf(aim.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	cone.basis = Basis.looking_at(aim, up)
+	cone.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 	var puff := GPUParticles3D.new()
 	puff.one_shot = true
 	puff.explosiveness = 1.0

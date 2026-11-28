@@ -125,7 +125,24 @@ func _menu_case() -> void:
 	var menu: Node = packed.instantiate()
 	add_child(menu)
 	await get_tree().process_frame
-	var needed := ["PLAY", "LOCKER", "SETTINGS", "PROFILE", "QUIT"]
+	var needed := ["PLAY", "MULTIPLAYER", "LOCKER", "SETTINGS", "PROFILE", "QUIT"]
+	_check("duel cap", MatchRules.maximum("duel") == 2 and MatchRules.minimum("duel") == 2)
+	_check("duo size", MatchRules.maximum("duo") == 4 and MatchRules.minimum("duo") == 4)
+	_check("stack size", MatchRules.maximum("stack") == 3 and MatchRules.minimum("stack") == 3)
+	_check("ffa cap", MatchRules.maximum("ffa") == 8 and MatchRules.minimum("ffa") == 2)
+	var counts := {"A": 0, "B": 0}
+	var first := MatchRules.assign_team("stack", counts)
+	counts[first] = int(counts[first]) + 1
+	var second := MatchRules.assign_team("stack", counts)
+	counts[second] = int(counts[second]) + 1
+	var third := MatchRules.assign_team("stack", counts)
+	_check("2v1 teams", first == "A" and second == "A" and third == "B")
+	_check("ffa team", MatchRules.assign_team("ffa", counts) == "F")
+	var hidden: Array = DirectoryClient.visible_public([{"name": "Secret", "visibility": "private", "mode": "duel", "status": "online", "players": 1, "max_players": 2, "last_seen": 0}], "", "any")
+	_check("private hidden", hidden.is_empty())
+	var full: Dictionary = {"visibility": "public", "status": "online", "players": 2, "max_players": 2, "host": "127.0.0.1", "port": 7777, "last_seen": 0}
+	_check("full server blocked", not DirectoryClient.join_allowed(full))
+	_check("directory offline message", DirectoryClient.offline_message() != "")
 	for text in needed:
 		var found := false
 		for node in menu.find_children("*", "Button", true, false):

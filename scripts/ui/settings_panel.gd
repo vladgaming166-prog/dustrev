@@ -80,6 +80,14 @@ func _build() -> void:
 	var preview := CrosshairPreview.new()
 	preview.custom_minimum_size = Vector2(120, 80)
 	box.add_child(preview)
+	box.add_child(UiKit.section("MULTIPLAYER"))
+	box.add_child(UiKit.muted("Directory URL for the public server browser. Leave this empty to keep LAN and room-code join only."))
+	var directory := LineEdit.new()
+	directory.placeholder_text = "http://127.0.0.1:8787"
+	directory.text_submitted.connect(func(value: String) -> void: _store("directory_url", value.strip_edges()))
+	directory.focus_exited.connect(func() -> void: _store("directory_url", directory.text.strip_edges()))
+	box.add_child(directory)
+	widgets["directory_url"] = directory
 	box.add_child(UiKit.section("AUDIO"))
 	widgets["master"] = _slider(box, "Master", 0.0, 1.0, 0.01, "master")
 	widgets["music"] = _slider(box, "Music", 0.0, 1.0, 0.01, "music")
@@ -134,6 +142,8 @@ func _apply() -> void:
 	_set_slider("music", SettingsManager.f("music"))
 	_set_slider("sfx", SettingsManager.f("sfx"))
 	_set_slider("weapons", SettingsManager.f("weapons"))
+	if widgets.has("directory_url") and widgets["directory_url"] is LineEdit:
+		widgets["directory_url"].text = SettingsManager.s("directory_url")
 	_paint_preset()
 
 

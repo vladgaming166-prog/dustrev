@@ -86,7 +86,17 @@ func _build() -> void:
 	var torso := _box(hips, "torso", Vector3(0.42, 0.42, 0.24), Vector3(0, 0.28, 0), "armor")
 	_box(torso, "chest", Vector3(0.36, 0.22, 0.08), Vector3(0, 0.06, -0.14), "trim")
 	var head := _box(torso, "head", Vector3(0.22, 0.24, 0.22), Vector3(0, 0.38, 0), "armor")
-	_box(head, "visor", Vector3(0.16, 0.06, 0.04), Vector3(0, 0.02, -0.12), "visor")
+	_box(head, "helmet", Vector3(0.26, 0.16, 0.26), Vector3(0, 0.08, 0), "armor")
+	_box(head, "visor", Vector3(0.18, 0.07, 0.05), Vector3(0, 0.01, -0.12), "visor")
+	_box(head, "jaw", Vector3(0.18, 0.06, 0.08), Vector3(0, -0.08, -0.06), "trim")
+	_box(torso, "vest", Vector3(0.4, 0.28, 0.1), Vector3(0, 0.02, -0.12), "armor")
+	_box(torso, "pouch_l", Vector3(0.08, 0.1, 0.04), Vector3(-0.1, -0.08, -0.16), "trim")
+	_box(torso, "pouch_r", Vector3(0.08, 0.1, 0.04), Vector3(0.1, -0.08, -0.16), "trim")
+	_box(torso, "pack", Vector3(0.28, 0.32, 0.12), Vector3(0, 0.02, 0.16), "armor")
+	_box(torso, "shoulder_l", Vector3(0.14, 0.08, 0.16), Vector3(-0.24, 0.16, 0), "trim")
+	_box(torso, "shoulder_r", Vector3(0.14, 0.08, 0.16), Vector3(0.24, 0.16, 0), "trim")
+	_box(hips, "belt", Vector3(0.4, 0.06, 0.22), Vector3(0, 0.02, 0), "trim")
+	_box(torso, "radio", Vector3(0.06, 0.1, 0.04), Vector3(0.16, 0.12, 0.12), "trim")
 	_arm(torso, "l", -1.0)
 	_arm(torso, "r", 1.0)
 	_leg(hips, "l", -1.0)
@@ -112,7 +122,8 @@ func _leg(hips: Node3D, side: String, sign: float) -> void:
 	var shin := _node("shin_" + side, thigh, Vector3(0, -0.4, 0))
 	parts["shin_" + side] = shin
 	_box(shin, "shin_mesh_" + side, Vector3(0.12, 0.34, 0.12), Vector3(0, -0.18, 0), "joint")
-	_box(shin, "boot_" + side, Vector3(0.13, 0.1, 0.2), Vector3(0, -0.38, -0.03), "trim")
+	_box(shin, "boot_" + side, Vector3(0.14, 0.12, 0.24), Vector3(0, -0.38, -0.04), "trim")
+	_box(thigh, "knee_" + side, Vector3(0.12, 0.08, 0.08), Vector3(0, -0.36, -0.06), "trim")
 
 
 func _node(name: String, parent: Node, pos: Vector3) -> Node3D:
@@ -129,11 +140,29 @@ func _node(name: String, parent: Node, pos: Vector3) -> Node3D:
 func _box(parent: Node, name: String, size: Vector3, pos: Vector3, slot: String) -> MeshInstance3D:
 	var mesh_node := MeshInstance3D.new()
 	mesh_node.name = name
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh_node.mesh = mesh
+	mesh_node.mesh = _body_mesh(name, size)
 	mesh_node.position = pos
 	mesh_node.set_meta("slot", slot)
 	parent.add_child(mesh_node)
 	parts[name] = mesh_node
 	return mesh_node
+
+
+func _body_mesh(name: String, size: Vector3) -> Mesh:
+	if name == "head" or name == "helmet":
+		var sphere := SphereMesh.new()
+		sphere.radius = maxf(size.x, size.z) * 0.52
+		sphere.height = size.y * 1.05
+		sphere.radial_segments = 16
+		sphere.rings = 8
+		return sphere
+	if name.begins_with("upper_") or name.begins_with("lower_") or name.begins_with("thigh_mesh") or name.begins_with("shin_mesh"):
+		var capsule := CapsuleMesh.new()
+		capsule.radius = minf(size.x, size.z) * 0.42
+		capsule.height = maxf(size.y, capsule.radius * 2.35)
+		capsule.radial_segments = 12
+		capsule.rings = 4
+		return capsule
+	var box := BoxMesh.new()
+	box.size = size
+	return box

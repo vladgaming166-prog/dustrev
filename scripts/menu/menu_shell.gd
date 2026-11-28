@@ -44,32 +44,43 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	showcase_time += delta
-	if showcase != null:
-		showcase.rotation.y += delta * 0.45
-		showcase.position.y = 1.05 + sin(showcase_time * 1.2) * 0.04
+	if showcase is CharacterVisual:
+		showcase.rotation.y = -0.7 + sin(showcase_time * 0.35) * 0.08
 	if showcase_time > 7.0:
 		showcase_time = 0.0
 		var ids := WeaponCatalog.ids()
 		showcase_index = (showcase_index + 1) % ids.size()
-		_set_showcase(str(ids[showcase_index]))
+		if showcase is CharacterVisual:
+			showcase.attach_weapon(str(ids[showcase_index]))
+			showcase.kick_weapon()
 	if camera != null:
 		var t := Time.get_ticks_msec() / 1000.0
-		camera.position = Vector3(sin(t * 0.13) * 1.55, 1.42 + sin(t * 0.21) * 0.06, 3.25)
-		camera.look_at(Vector3(0, 1.05, 0))
+		camera.position = Vector3(0.15 + sin(t * 0.13) * 0.28, 1.38 + sin(t * 0.21) * 0.05, 3.05)
+		camera.look_at(Vector3(1.05, 1.05, -0.15))
 
 
 func _build_world() -> void:
 	EnvironmentSetup.build(self, "menu")
-	LevelKit.box(self, Vector3(0, -0.5, 0), Vector3(24, 1, 18), Materials.panel(Color(0.35, 0.38, 0.37)), "metal")
-	LevelKit.box(self, Vector3(0, 0.15, 0), Vector3(1.4, 0.3, 1.4), Materials.metal(Color(0.2, 0.22, 0.21)), "metal")
-	LevelKit.neon_strip(self, Vector3(0, 0.32, 0), Vector3(1.5, 0.03, 0.04))
-	LevelKit.omni(self, Vector3(-1.4, 1.8, 1.2), Color(0.3, 1.0, 0.6), 3.0, 6.0)
-	LevelKit.omni(self, Vector3(1.6, 1.5, -0.8), Color(0.75, 0.9, 0.85), 1.6, 5.0)
-	LevelKit.dust(self, Vector3(0, 1.6, 0))
-	showcase = Node3D.new()
-	showcase.position = Vector3(0, 1.05, 0)
-	add_child(showcase)
-	_set_showcase("ar_mk2")
+	var floor_mat := Materials.panel(Color(0.42, 0.46, 0.45))
+	var steel := Materials.metal(Color(0.62, 0.66, 0.64))
+	LevelKit.box(self, Vector3(0, -0.5, 0), Vector3(28, 1, 20), floor_mat, "metal")
+	LevelKit.box(self, Vector3(1.15, 0.04, -0.2), Vector3(1.6, 0.08, 1.6), Materials.metal(Color(0.28, 0.3, 0.29)), "metal")
+	LevelKit.neon_strip(self, Vector3(1.15, 0.1, -0.95), Vector3(1.7, 0.025, 0.04))
+	LevelKit.box(self, Vector3(-2.4, 1.6, -3.2), Vector3(8, 3.2, 0.25), Materials.concrete(Color(0.55, 0.56, 0.54)), "concrete")
+	LevelKit.neon_strip(self, Vector3(-2.4, 2.4, -3.05), Vector3(6.5, 0.04, 0.03))
+	for x in [-1.2, 3.4]:
+		LevelKit.pole(self, Vector3(x, 1.3, -2.4), 0.05, 2.6, steel, "metal")
+	LevelKit.visual_box(self, Vector3(1.1, 2.55, -2.4), Vector3(4.8, 0.06, 0.06), steel)
+	LevelKit.omni(self, Vector3(-0.4, 2.2, 1.4), Color(0.55, 1.0, 0.75), 2.4, 7.0)
+	LevelKit.omni(self, Vector3(2.4, 1.8, 0.6), Color(0.85, 0.92, 0.88), 1.4, 5.0)
+	LevelKit.spot(self, Vector3(0.2, 3.4, 2.2), Vector3(-58, 18, 0), Color(0.92, 0.96, 0.94), 6.0, 18.0, false)
+	LevelKit.dust(self, Vector3(1.0, 1.6, 0.2))
+	var operative := CharacterVisual.new()
+	operative.skin_id = ProfileManager.skin()
+	operative.position = Vector3(1.15, 0.0, -0.15)
+	add_child(operative)
+	operative.attach_weapon(ProfileManager.primary())
+	showcase = operative
 	camera = Camera3D.new()
 	camera.current = true
 	camera.fov = 48.0
@@ -122,10 +133,11 @@ func _build_ui() -> void:
 	stack.add_theme_constant_override("separation", 10)
 	margin.add_child(stack)
 	stack.add_child(UiKit.title("DUSTREV", 46))
-	stack.add_child(UiKit.muted("1v1 arena. First to 10."))
+	stack.add_child(UiKit.muted("Arena shooter. First to 10."))
 	pages["username"] = _page_username()
 	pages["main"] = _page_main()
 	pages["play"] = _page_play()
+	pages["multiplayer"] = _page_multiplayer()
 	pages["locker"] = _page_locker()
 	pages["settings"] = _page_settings()
 	pages["profile"] = _page_profile()
@@ -165,7 +177,7 @@ func _page_username() -> Control:
 func _page_main() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	for entry in [["PLAY", "play"], ["LOCKER", "locker"], ["SETTINGS", "settings"], ["PROFILE", "profile"]]:
+	for entry in [["PLAY", "play"], ["MULTIPLAYER", "multiplayer"], ["LOCKER", "locker"], ["PROFILE", "profile"], ["SETTINGS", "settings"]]:
 		var button := UiKit.button(str(entry[0]))
 		button.pressed.connect(_show_page.bind(str(entry[1])))
 		box.add_child(button)
@@ -201,33 +213,16 @@ func _page_play() -> Control:
 	var start := UiKit.button("START MATCH")
 	start.pressed.connect(_start_ai)
 	box.add_child(start)
-	box.add_child(UiKit.section("LAN 1V1"))
-	var host := UiKit.button("HOST MATCH")
-	host.pressed.connect(_host)
-	box.add_child(host)
-	code_label = UiKit.muted("Room code  —")
-	address_label = UiKit.muted("Address  —")
-	box.add_child(code_label)
-	box.add_child(address_label)
-	ip_edit = LineEdit.new()
-	ip_edit.placeholder_text = "IP address"
-	port_edit = LineEdit.new()
-	port_edit.placeholder_text = "Port"
-	port_edit.text = "7777"
-	room_edit = LineEdit.new()
-	room_edit.placeholder_text = "Room code"
-	room_edit.max_length = 6
-	box.add_child(ip_edit)
-	box.add_child(port_edit)
-	box.add_child(room_edit)
-	var join := UiKit.button("JOIN MATCH")
-	join.pressed.connect(_join)
-	box.add_child(join)
-	status_label = UiKit.muted("AI matches run on this PC. LAN uses UDP port 7777.")
-	box.add_child(status_label)
+	box.add_child(UiKit.muted("AI matches run on this PC. Public and private matches are under MULTIPLAYER."))
 	box.add_child(_back())
 	_paint_picks()
 	return box
+
+
+func _page_multiplayer() -> Control:
+	var page := MultiplayerPage.new()
+	page.name = "MultiplayerPage"
+	return page
 
 
 func _page_locker() -> Control:
@@ -344,8 +339,8 @@ func _show_page(id: String) -> void:
 	current = id
 	for key in pages.keys():
 		pages[key].visible = key == id
-	if id == "locker":
-		card.offset_right = 980
+	if id == "locker" or id == "multiplayer":
+		card.offset_right = 1080
 		if preview_viewport != null:
 			preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		_paint_loadout()
