@@ -1,0 +1,12 @@
+{
+  "name": "dustrev",
+  "private": true,
+  "type": "module",
+  "workspaces": ["web", "server"],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server",
+    "test": "node --experimental-strip-types --test shared/match.test.ts",
+    "start": "node --experimental-sqlite server/dist/index.js"
+  }
+}
