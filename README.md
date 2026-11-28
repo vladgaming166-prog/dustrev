@@ -63,20 +63,42 @@ godot --path . --rendering-method gl_compatibility
 
 ## Multiplayer
 
-**HOST MATCH** opens a real ENet listen server on UDP port 7777 and shows a 6-character room code plus this machine's LAN addresses. **JOIN MATCH** connects with an IP, port, and that code. When the second player is accepted, both clients load the selected arena.
+**MULTIPLAYER** opens the server browser, server creation, private room join, and direct connect. **PLAY** is still the offline match against REVENANT.
 
-The host resolves hits. Each client sends its position and its shot directions. The host rejects shots that fire faster than the weapon, come from the wrong weapon, or originate too far from the last known position. Health, score, respawns, broken glass, and exploded canisters are sent by the host. A player who drops can reconnect with the same username within 25 seconds and return with their score.
+Matches use ENet on UDP port 7777. The public list is a separate HTTP directory. The directory only reports a server while that host sends a heartbeat. A missed heartbeat drops the listing after 12 seconds. Private rooms are stored for code lookup and are left out of the public list.
 
-This is LAN multiplayer. It is not a simulated lobby. For a match across the internet, one of these has to be true:
+### Directory
 
-- The host forwards UDP 7777 to the machine running DustRev, and the friend joins the public IP with the room code.
-- Or someone starts a dedicated server and both players join it:
+From the project folder:
 
 ```
-DustRev.exe -- --server --port 7777 --map dust --code ABC123
+python3 server/directory.py --host 127.0.0.1 --port 8787
 ```
 
-`--map` is `dust` or `neon`. `--code` must be 6 characters from the room-code alphabet. The dedicated process is an authority only. It does not spawn a local player. Two clients join that IP and port. If no server is running, the AI match still works.
+In **SETTINGS**, set Directory URL to `http://127.0.0.1:8787`. To let other machines see the list, run the directory on a reachable address (`--host 0.0.0.0`) and use that machine's `http://` URL. There is no built-in public directory address. If Directory URL is empty, the browser says discovery is unavailable. Direct connect with an IP, port, and room code still works on a LAN.
+
+### Creating a server
+
+**CREATE SERVER** asks for a name, public or private visibility, a mode, a map, and the address other players should use. Public servers appear in the browser and do not need a room code. Private servers get a 6-character code, stay out of the browser, and can be joined with **JOIN WITH ROOM CODE** while the directory is running.
+
+Modes:
+
+- **1v1** — 2 players
+- **2v2** — 4 players, team score
+- **2v1** — 3 players, the pair is team A and the single player is team B
+- **Free For All** — 2 to 8 players, individual score
+
+The host waits in a lobby, sees who is connected, can remove a player, can switch the arena before the match starts, and can delete the server. Delete stops the listen socket and removes a directory entry. Everyone presses **READY**. **START MATCH** runs only when the mode's player count is met and every connected player is ready. The host checks hits, health, and score. Teammates do not damage each other in team modes. A player who drops during a match has 25 seconds to reconnect. After that the host removes them, and the match ends if one team is gone or fewer than two players remain in Free For All.
+
+Internet play still needs UDP 7777 forwarded to the host, and the address entered at creation has to be the address other players can route to. The directory does not relay match traffic.
+
+A dedicated process can host without a local player. It starts the match when the mode's minimum player count has joined:
+
+```
+DustRev.exe -- --server --port 7777 --map dust --code ABC123 --mode duo
+```
+
+`--map` is `dust` or `neon`. `--mode` is `duel`, `duo`, `stack`, or `ffa`. Add `--public` to mark the listing public. `--code` must be 6 characters. Point Directory URL at a running directory if that process should register itself, and make sure the advertised address is reachable. If no server is running, the AI match still works.
 
 ## Windows build
 

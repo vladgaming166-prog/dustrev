@@ -160,20 +160,39 @@ func _build_arms() -> void:
 	var arms := Node3D.new()
 	arms.name = "Arms"
 	bob.add_child(arms)
-	var mat := Materials.weapon(Color(0.07, 0.075, 0.08), 0.25, 0.5)
+	var sleeve := Materials.weapon(Color(0.22, 0.23, 0.24), 0.15, 0.55)
+	var glove := Materials.weapon(Color(0.16, 0.15, 0.14), 0.04, 0.82)
 	var right := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.07, 0.07, 0.26)
-	right.mesh = box
-	right.position = Vector3(0.1, -0.06, 0.02)
-	right.rotation_degrees = Vector3(8, 8, 0)
-	right.material_override = mat
+	var arm_mesh := CapsuleMesh.new()
+	arm_mesh.radius = 0.035
+	arm_mesh.height = 0.28
+	arm_mesh.radial_segments = 10
+	right.mesh = arm_mesh
+	right.position = Vector3(0.11, -0.05, 0.04)
+	right.rotation_degrees = Vector3(78, 12, 0)
+	right.material_override = sleeve
 	right.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arms.add_child(right)
+	var right_glove := MeshInstance3D.new()
+	var glove_mesh := SphereMesh.new()
+	glove_mesh.radius = 0.045
+	glove_mesh.height = 0.08
+	glove_mesh.radial_segments = 10
+	right_glove.mesh = glove_mesh
+	right_glove.position = Vector3(0.16, -0.1, -0.06)
+	right_glove.material_override = glove
+	right_glove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arms.add_child(right_glove)
 	var left := MeshInstance3D.new()
-	left.mesh = box
-	left.position = Vector3(-0.02, -0.08, 0.04)
-	left.rotation_degrees = Vector3(12, -18, 8)
-	left.material_override = mat
+	left.mesh = arm_mesh
+	left.position = Vector3(-0.02, -0.07, 0.02)
+	left.rotation_degrees = Vector3(70, -24, 10)
+	left.material_override = sleeve
 	left.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arms.add_child(left)
+	var left_glove := MeshInstance3D.new()
+	left_glove.mesh = glove_mesh
+	left_glove.position = Vector3(-0.06, -0.12, -0.08)
+	left_glove.material_override = glove
+	left_glove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arms.add_child(left_glove)
