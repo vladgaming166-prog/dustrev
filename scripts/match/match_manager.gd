@@ -206,8 +206,9 @@ func apply_scores(new_kills: Dictionary, new_deaths: Dictionary, new_time: float
 	deaths = _int_map(new_deaths)
 	time_left = new_time
 	overtime = new_overtime
-	if new_phase == "end":
-		phase = "end"
+	if new_phase == "end" and not ended:
+		_finish(_leader_id())
+		return
 	elif phase != "end":
 		phase = new_phase
 		GameState.combat_enabled = phase == "live"
@@ -230,6 +231,23 @@ func do_respawn(id: int, pos: Vector3, yaw: float) -> void:
 	actor.respawn_at(pos, yaw)
 	if actor is Player and actor.local_controlled and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func finish_abandoned() -> void:
+	if ended or not _authority():
+		return
+	_finish(_leader_id())
+
+
+func remove_actor(id: int) -> void:
+	var actor = actors.get(id)
+	if actor == null:
+		return
+	actors.erase(id)
+	if player == actor:
+		player = null
+	if is_instance_valid(actor):
+		actor.queue_free()
 
 
 func replace_actor(old_id: int, new_id: int) -> void:
@@ -305,8 +323,22 @@ func _spawn_roster() -> void:
 		var id := int(entry["id"])
 		var local := id == multiplayer.get_unique_id()
 		var spawned := _make_player(id, str(entry.get("username", "PLAYER")), str(entry.get("skin", "night_ops")), local)
-		var side_a := i == 0
-		var spot: Vector3 = spawns_a[0] if side_a else spawns_b[0]
+		var team := str(entry.get("team", "A"))
+		spawned.set_meta("team", team)
+		var side_a := team != "B"
+		if team == "F" or team == "":
+			side_a = i % 2 == 0
+		var pool: Array = spawns_a if side_a else spawns_b
+		var slot := 0
+		for earlier in i:
+			var previous: Dictionary = ordered[earlier]
+			var previous_team := str(previous.get("team", ""))
+			var previous_a := previous_team != "B"
+			if previous_team == "F" or previous_team == "":
+				previous_a = earlier % 2 == 0
+			if previous_a == side_a:
+				slot += 1
+		var spot: Vector3 = pool[slot % pool.size()]
 		var other: Vector3 = spawns_b[0] if side_a else spawns_a[0]
 		spawned.global_position = spot
 		spawned.yaw_angle = _yaw(spot, other)
@@ -407,6 +439,8 @@ func _respawn_actor(id: int) -> void:
 func _damage_actor(actor, amount: float, headshot: bool, attacker_id: int, from_pos: Vector3) -> void:
 	if actor == null or not actor.health.alive or actor.health.is_invulnerable():
 		return
+	if _friendly_fire(attacker_id, int(actor.actor_id)):
+		return
 	var hp := maxf(0.0, actor.health.hp - amount)
 	var alive := hp > 0.0
 	if GameState.mode == "net":
@@ -430,6 +464,8 @@ func _on_time_expired() -> void:
 
 
 func _score_limit_reached() -> bool:
+	if _team_match():
+		return _team_kills("A") >= GameState.SCORE_LIMIT or _team_kills("B") >= GameState.SCORE_LIMIT
 	for id in kills.keys():
 		if int(kills[id]) >= GameState.SCORE_LIMIT:
 			return true
@@ -519,8 +555,21 @@ func _build_ui() -> void:
 func _refresh_hud() -> void:
 	if hud == null or player == null:
 		return
-	var enemy_id := _enemy_id()
-	hud.set_score(_name_of(player.actor_id), int(kills.get(player.actor_id, 0)), _name_of(enemy_id), int(kills.get(enemy_id, 0)), time_left, overtime)
+	if _team_match():
+		hud.set_score("ALPHA", _team_kills("A"), "BRAVO", _team_kills("B"), time_left, overtime)
+	elif GameState.mode == "net" and MatchRules.normalize(GameState.ruleset) == "ffa":
+		var best := -1
+		var best_id := -999
+		for id in kills.keys():
+			if int(id) == player.actor_id:
+				continue
+			if int(kills[id]) > best:
+				best = int(kills[id])
+				best_id = int(id)
+		hud.set_score("YOU", int(kills.get(player.actor_id, 0)), _name_of(best_id), maxi(best, 0), time_left, overtime)
+	else:
+		var enemy_id := _enemy_id()
+		hud.set_score(_name_of(player.actor_id), int(kills.get(player.actor_id, 0)), _name_of(enemy_id), int(kills.get(enemy_id, 0)), time_left, overtime)
 	hud.set_health(player.health.hp, player.health.max_hp)
 	hud.set_spread(player.weapon_rig.spread_deg if player.weapon_rig != null else 0.2)
 	hud.set_scope(player.weapon_rig != null and player.weapon_rig.weapon_id() == "sniper_longbow" and player.weapon_rig.ads > 0.82)
@@ -607,11 +656,42 @@ func _other_position(id: int) -> Vector3:
 
 
 func _is_side_a(id: int) -> bool:
+	var team := _team_of(id)
+	if team == "B":
+		return false
+	if team == "A":
+		return true
 	if GameState.mode != "net":
 		return id == 1
-	var ids: Array = actors.keys()
-	ids.sort()
-	return ids.is_empty() or int(ids[0]) == id
+	return id % 2 == 0
+
+
+func _team_match() -> bool:
+	return GameState.mode == "net" and MatchRules.uses_teams(GameState.ruleset)
+
+
+func _team_of(id: int) -> String:
+	var actor = actors.get(id)
+	if actor != null and actor.has_meta("team"):
+		return str(actor.get_meta("team"))
+	for entry in GameState.roster:
+		if int(entry.get("id", -1)) == id:
+			return str(entry.get("team", ""))
+	return ""
+
+
+func _team_kills(team: String) -> int:
+	var total := 0
+	for id in kills.keys():
+		if _team_of(int(id)) == team:
+			total += int(kills[id])
+	return total
+
+
+func _friendly_fire(attacker_id: int, victim_id: int) -> bool:
+	if not _team_match() or attacker_id == victim_id or attacker_id < 0:
+		return false
+	return MatchRules.same_team(_team_of(attacker_id), _team_of(victim_id), GameState.ruleset)
 
 
 func _enemy_id() -> int:
@@ -637,6 +717,15 @@ func _name_of(id: int) -> String:
 
 
 func _leader_id() -> int:
+	if _team_match():
+		var alpha := _team_kills("A")
+		var bravo := _team_kills("B")
+		if alpha == bravo:
+			return -999
+		var winner := "A" if alpha > bravo else "B"
+		if player != null and _team_of(player.actor_id) == winner:
+			return player.actor_id
+		return -1
 	var best := -1
 	var best_id := -999
 	var tie := false

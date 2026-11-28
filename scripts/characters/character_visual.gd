@@ -95,6 +95,8 @@ func _build() -> void:
 	_box(torso, "pack", Vector3(0.28, 0.32, 0.12), Vector3(0, 0.02, 0.16), "armor")
 	_box(torso, "shoulder_l", Vector3(0.14, 0.08, 0.16), Vector3(-0.24, 0.16, 0), "trim")
 	_box(torso, "shoulder_r", Vector3(0.14, 0.08, 0.16), Vector3(0.24, 0.16, 0), "trim")
+	_box(hips, "belt", Vector3(0.4, 0.06, 0.22), Vector3(0, 0.02, 0), "trim")
+	_box(torso, "radio", Vector3(0.06, 0.1, 0.04), Vector3(0.16, 0.12, 0.12), "trim")
 	_arm(torso, "l", -1.0)
 	_arm(torso, "r", 1.0)
 	_leg(hips, "l", -1.0)
@@ -154,6 +156,13 @@ func _body_mesh(name: String, size: Vector3) -> Mesh:
 		sphere.radial_segments = 16
 		sphere.rings = 8
 		return sphere
+	if name.begins_with("upper_") or name.begins_with("lower_") or name.begins_with("thigh_mesh") or name.begins_with("shin_mesh"):
+		var capsule := CapsuleMesh.new()
+		capsule.radius = minf(size.x, size.z) * 0.42
+		capsule.height = maxf(size.y, capsule.radius * 2.35)
+		capsule.radial_segments = 12
+		capsule.rings = 4
+		return capsule
 	var box := BoxMesh.new()
 	box.size = size
 	return box

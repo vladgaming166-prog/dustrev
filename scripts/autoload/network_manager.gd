@@ -22,6 +22,14 @@ var resume_payload = null
 var last_origin := {}
 var net_ammo := {}
 var _next_fire := {}
+var directory: DirectoryClient
+var lobby_rows: Array = []
+var directory_id := ""
+var directory_token := ""
+var advertise_host := ""
+var _heartbeat := 0.0
+var _expire_clock := 0.0
+var _code_retry := false
 
 
 func _ready() -> void:
@@ -29,6 +37,26 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	directory = DirectoryClient.new()
+	directory.name = "DirectoryClient"
+	add_child(directory)
+	directory.registered.connect(_on_registered)
+
+
+func _process(delta: float) -> void:
+	if not active or not hosting:
+		return
+	_heartbeat += delta
+	if directory_id != "" and _heartbeat >= 5.0:
+		_heartbeat = 0.0
+		directory.heartbeat(directory_id, directory_token, roster.size())
+	if not match_started:
+		return
+	_expire_clock += delta
+	if _expire_clock < 1.0:
+		return
+	_expire_clock = 0.0
+	_expire_disconnects()
 
 
 func consume_command_line() -> bool:
@@ -55,8 +83,16 @@ func consume_command_line() -> bool:
 			code = str(args[i + 1]).to_upper()
 			i += 2
 			continue
+		if token == "--mode" and i + 1 < args.size():
+			GameState.ruleset = MatchRules.normalize(str(args[i + 1]))
+			i += 2
+			continue
+		if token == "--public":
+			GameState.visibility = "public"
+			i += 1
+			continue
 		i += 1
-	start_dedicated(listen_port, map_name, code)
+	start_dedicated(listen_port, map_name, code, GameState.ruleset, GameState.visibility == "public")
 	return true
 
 
@@ -72,10 +108,33 @@ func local_ipv4s() -> PackedStringArray:
 
 
 func host_listen() -> void:
+	var host_ip := ""
+	var addresses := local_ipv4s()
+	if addresses.size() > 0:
+		host_ip = addresses[0]
+	host_session(ProfileManager.username() + " match", "private", "duel", GameState.map_id, 2, host_ip)
+
+
+func host_session(server_name: String, visibility: String, ruleset: String, map_name: String, max_players: int, advertise: String) -> void:
+	if not _valid_server_name(server_name):
+		status = "Server name must be 3 to 24 characters: letters, numbers, spaces, _ or -."
+		status_message.emit(status)
+		lobby_changed.emit()
+		return
 	shutdown()
 	dedicated = false
+	_code_retry = false
+	GameState.server_name = server_name.strip_edges()
+	GameState.visibility = "public" if visibility == "public" else "private"
+	GameState.ruleset = MatchRules.normalize(ruleset)
+	GameState.map_id = map_name if map_name == "neon" else "dust"
+	var cap := clampi(max_players, MatchRules.minimum(GameState.ruleset), MatchRules.maximum(GameState.ruleset))
+	if MatchRules.uses_teams(GameState.ruleset):
+		cap = MatchRules.maximum(GameState.ruleset)
+	GameState.max_players = cap
 	room_code = _make_code()
-	var err := _listen(7777, 1)
+	advertise_host = advertise.strip_edges()
+	var err := _listen(7777, maxi(cap - 1, 1))
 	if err != OK:
 		status = "Could not open UDP port 7777."
 		status_message.emit(status)
@@ -84,27 +143,37 @@ func host_listen() -> void:
 	active = true
 	hosting = true
 	GameState.mode = "net"
-	roster[1] = _entry(ProfileManager.username(), ProfileManager.skin(), ProfileManager.primary(), ProfileManager.secondary())
-	status = "Waiting for an opponent."
-	lobby_changed.emit()
-	status_message.emit(status)
+	var entry := _entry(ProfileManager.username(), ProfileManager.skin(), ProfileManager.primary(), ProfileManager.secondary())
+	entry["team"] = "A" if MatchRules.uses_teams(GameState.ruleset) else "F"
+	entry["ready"] = false
+	entry["host_player"] = true
+	roster[1] = entry
+	_push_roster()
+	_publish_directory()
 
 
-func start_dedicated(listen_port: int, map_name: String, code: String) -> void:
+func start_dedicated(listen_port: int, map_name: String, code: String, ruleset: String = "duel", is_public: bool = false) -> void:
 	shutdown()
 	dedicated = true
 	hosting = true
-	room_code = code if code.length() == 6 else _make_code()
-	port = listen_port
+	GameState.ruleset = MatchRules.normalize(ruleset)
+	GameState.visibility = "public" if is_public else "private"
+	GameState.max_players = MatchRules.maximum(GameState.ruleset)
+	GameState.server_name = "Dedicated"
 	GameState.map_id = map_name if map_name == "neon" or map_name == "dust" else "dust"
 	GameState.mode = "net"
-	var err := _listen(listen_port, 2)
+	room_code = code if code.length() == 6 else _make_code()
+	var addresses := local_ipv4s()
+	advertise_host = addresses[0] if addresses.size() > 0 else ""
+	port = listen_port
+	var err := _listen(listen_port, GameState.max_players)
 	if err != OK:
 		push_error("Dedicated server failed to bind UDP %d" % listen_port)
 		return
 	active = true
 	status = "Dedicated server online."
-	print("DustRev server listening on UDP %d  code %s  map %s" % [listen_port, room_code, GameState.map_id])
+	print("DustRev server listening on UDP %d  code %s  map %s  mode %s" % [listen_port, room_code, GameState.map_id, GameState.ruleset])
+	_publish_directory()
 
 
 func join_game(ip: String, port_num: int, code: String) -> void:
@@ -126,6 +195,12 @@ func join_game(ip: String, port_num: int, code: String) -> void:
 
 func shutdown() -> void:
 	expect_disconnect = true
+	var drop_id := directory_id
+	var drop_token := directory_token
+	directory_id = ""
+	directory_token = ""
+	if directory != null and drop_id != "":
+		directory.remove(drop_id, drop_token)
 	active = false
 	hosting = false
 	dedicated = false
@@ -133,11 +208,13 @@ func shutdown() -> void:
 	countdown_sent = false
 	roster.clear()
 	ready_peers.clear()
+	lobby_rows.clear()
 	last_origin.clear()
 	net_ammo.clear()
 	_next_fire.clear()
 	match_node = null
 	pending_countdown = -1.0
+	_heartbeat = 0.0
 	if peer != null:
 		peer.close()
 	peer = null
@@ -166,7 +243,72 @@ func request_rematch() -> void:
 	countdown_sent = false
 	ready_peers.clear()
 	match_started = false
-	rpc_load_match.rpc(GameState.map_id, _roster_array())
+	rpc_load_match.rpc(GameState.map_id, _roster_array(), GameState.ruleset)
+
+
+func start_match() -> void:
+	if not i_am_host() or match_started:
+		return
+	if roster.size() < MatchRules.minimum(GameState.ruleset):
+		status = "This mode needs %d players." % MatchRules.minimum(GameState.ruleset)
+		status_message.emit(status)
+		return
+	for id in roster.keys():
+		if not bool(roster[id].get("ready", false)):
+			status = "Every player must be ready."
+			status_message.emit(status)
+			return
+	_begin_match()
+
+
+func set_ready(value: bool) -> void:
+	if not active or match_started:
+		return
+	if i_am_host():
+		if roster.has(1):
+			roster[1]["ready"] = value
+		_push_roster()
+		return
+	rpc_set_ready.rpc_id(1, value)
+
+
+func set_lobby_map(map_name: String) -> void:
+	if not i_am_host() or match_started:
+		return
+	GameState.map_id = "neon" if map_name == "neon" else "dust"
+	_push_roster()
+	status = "Arena set to %s." % GameState.map_id.to_upper()
+	status_message.emit(status)
+
+
+func kick_peer(id: int) -> void:
+	if not i_am_host() or match_started or id == multiplayer.get_unique_id():
+		return
+	if not roster.has(id):
+		return
+	roster.erase(id)
+	ready_peers.erase(id)
+	if peer != null:
+		rpc_kicked.rpc_id(id, "The host removed you from the lobby.")
+		peer.disconnect_peer(id)
+	_push_roster()
+	status = "Removed a player."
+	status_message.emit(status)
+
+
+func delete_server() -> void:
+	if not hosting:
+		return
+	var message := "Server deleted."
+	if peer != null:
+		for id in roster.keys():
+			if int(id) == multiplayer.get_unique_id():
+				continue
+			rpc_kicked.rpc_id(int(id), "The host deleted the server.")
+	shutdown()
+	status = message
+	status_message.emit(status)
+	lobby_changed.emit()
 
 
 func mark_ready() -> void:
@@ -244,6 +386,9 @@ func _entry(username: String, skin: String, primary: String, secondary: String) 
 		"skin": skin,
 		"primary": primary,
 		"secondary": secondary,
+		"team": "F",
+		"ready": false,
+		"host_player": false,
 	}
 
 
@@ -259,8 +404,91 @@ func _roster_array() -> Array:
 			"skin": str(entry.get("skin", "night_ops")),
 			"primary": str(entry.get("primary", "ar_mk2")),
 			"secondary": str(entry.get("secondary", "pistol_viper")),
+			"team": str(entry.get("team", "F")),
+			"ready": bool(entry.get("ready", false)),
+			"host_player": bool(entry.get("host_player", false)),
 		})
 	return out
+
+
+func _push_roster() -> void:
+	lobby_rows = _roster_array()
+	if i_am_host() and active:
+		rpc_roster.rpc(lobby_rows)
+		rpc_session.rpc(_session_info())
+	lobby_changed.emit()
+
+
+func _session_info() -> Dictionary:
+	return {
+		"name": GameState.server_name,
+		"ruleset": GameState.ruleset,
+		"visibility": GameState.visibility,
+		"code": room_code,
+		"map": GameState.map_id,
+		"max_players": GameState.max_players,
+	}
+
+
+func _publish_directory() -> void:
+	if DirectoryClient.base_url() == "" or advertise_host == "":
+		if GameState.visibility == "public":
+			status = "The server is online on UDP %d, but it is not in the public browser. %s" % [port, DirectoryClient.offline_message()]
+		else:
+			status = "Private server online. Room code %s. Share that code with your address." % room_code
+		status_message.emit(status)
+		lobby_changed.emit()
+		return
+	status = "Registering the server..."
+	status_message.emit(status)
+	directory.register({
+		"name": GameState.server_name,
+		"mode": GameState.ruleset,
+		"map": GameState.map_id,
+		"visibility": GameState.visibility,
+		"code": room_code,
+		"host": advertise_host,
+		"port": port,
+		"players": roster.size(),
+		"max_players": GameState.max_players,
+	})
+
+
+func _on_registered(ok: bool, info: Dictionary, error: String) -> void:
+	if not hosting:
+		return
+	if not ok:
+		if not _code_retry and error.to_lower().contains("room code"):
+			_code_retry = true
+			room_code = _make_code()
+			_publish_directory()
+			return
+		status = error if error != "" else "The directory rejected this server. Direct connect still works."
+		status_message.emit(status)
+		lobby_changed.emit()
+		return
+	directory_id = str(info.get("id", ""))
+	directory_token = str(info.get("token", ""))
+	if GameState.visibility == "public":
+		status = "Public server listed. Players can join from the browser."
+	else:
+		status = "Private room registered. Code %s. It is hidden from the browser." % room_code
+	status_message.emit(status)
+	lobby_changed.emit()
+
+
+func _valid_server_name(value: String) -> bool:
+	var trimmed := value.strip_edges()
+	if trimmed.length() < 3 or trimmed.length() > 24:
+		return false
+	for i in trimmed.length():
+		var ch := trimmed.unicode_at(i)
+		var digit := ch >= 48 and ch <= 57
+		var upper := ch >= 65 and ch <= 90
+		var lower := ch >= 97 and ch <= 122
+		if not (digit or upper or lower or ch == 32 or ch == 45 or ch == 95):
+			return false
+	return true
 
 
 func _on_connected() -> void:
@@ -301,21 +529,67 @@ func _on_peer_disconnected(id: int) -> void:
 	if not i_am_host() or not roster.has(id):
 		return
 	var entry: Dictionary = roster[id]
+	var username := str(entry.get("username", "Player"))
+	if not match_started:
+		roster.erase(id)
+		ready_peers.erase(id)
+		_push_roster()
+		status = "%s left the lobby." % username
+		status_message.emit(status)
+		return
 	var kills := 0
 	var deaths := 0
 	if match_node != null and match_node.has_method("score_for"):
 		var score = match_node.score_for(id)
 		kills = int(score.x)
 		deaths = int(score.y)
-	disconnected[str(entry.get("username", ""))] = {
+	disconnected[username] = {
 		"until": Time.get_unix_time_from_system() + 25.0,
 		"id": id,
 		"kills": kills,
 		"deaths": deaths,
 	}
-	status = "%s disconnected. 25 seconds to reconnect." % str(entry.get("username", "Player"))
+	status = "%s disconnected. 25 seconds to reconnect." % username
 	status_message.emit(status)
 	lobby_changed.emit()
+
+
+func _expire_disconnects() -> void:
+	var now := Time.get_unix_time_from_system()
+	var gone: Array[int] = []
+	var names: Array = disconnected.keys()
+	for username in names:
+		var saved: Dictionary = disconnected[username]
+		if float(saved.get("until", 0.0)) > now:
+			continue
+		gone.append(int(saved.get("id", 0)))
+		disconnected.erase(username)
+	if gone.is_empty():
+		return
+	var end_match := not _contested_without(gone)
+	if end_match and match_node != null and match_node.has_method("finish_abandoned"):
+		match_node.finish_abandoned()
+	for id in gone:
+		roster.erase(id)
+		ready_peers.erase(id)
+		rpc_remove_actor.rpc(id)
+	_push_roster()
+	status = "A disconnected player was removed."
+	status_message.emit(status)
+
+
+func _contested_without(drop_ids: Array) -> bool:
+	var rows: Array = []
+	for id in roster.keys():
+		if drop_ids.has(int(id)):
+			continue
+		var entry: Dictionary = roster[id].duplicate()
+		entry["id"] = int(id)
+		rows.append(entry)
+	if not MatchRules.uses_teams(GameState.ruleset):
+		return rows.size() >= 2
+	var counts := MatchRules.counts_from(rows)
+	return int(counts.get("A", 0)) > 0 and int(counts.get("B", 0)) > 0
 
 
 func _try_countdown() -> void:
@@ -334,7 +608,7 @@ func _begin_match() -> void:
 	match_started = true
 	GameState.mode = "net"
 	GameState.roster = _roster_array()
-	rpc_load_match.rpc(GameState.map_id, GameState.roster)
+	rpc_load_match.rpc(GameState.map_id, GameState.roster, GameState.ruleset)
 
 
 func _resume_peer(new_id: int, username: String) -> void:
@@ -364,7 +638,7 @@ func _resume_peer(new_id: int, username: String) -> void:
 		if old_id != new_id and deaths.has(str(old_id)):
 			deaths[str(new_id)] = deaths[str(old_id)]
 			deaths.erase(str(old_id))
-	rpc_resume_state.rpc_id(new_id, GameState.map_id, _roster_array(), kills, deaths, time_left, overtime, phase)
+	rpc_resume_state.rpc_id(new_id, GameState.map_id, _roster_array(), kills, deaths, time_left, overtime, phase, GameState.ruleset)
 	status = "%s reconnected." % username
 	status_message.emit(status)
 
@@ -374,7 +648,7 @@ func rpc_auth(code: String, username: String, skin: String, primary: String, sec
 	if not i_am_host():
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if code.strip_edges().to_upper() != room_code:
+	if GameState.visibility != "public" and code.strip_edges().to_upper() != room_code:
 		rpc_auth_result.rpc_id(id, false, "Invalid room code.")
 		if peer != null:
 			peer.disconnect_peer(id)
@@ -395,18 +669,21 @@ func rpc_auth(code: String, username: String, skin: String, primary: String, sec
 		if peer != null:
 			peer.disconnect_peer(id)
 		return
-	if roster.size() >= (2 if not dedicated else 2) and not roster.has(id):
-		if (dedicated and roster.size() >= 2) or (not dedicated and roster.size() >= 2):
-			rpc_auth_result.rpc_id(id, false, "The lobby is full.")
-			if peer != null:
-				peer.disconnect_peer(id)
-			return
-	roster[id] = _entry(username, skin, primary, secondary)
+	if roster.size() >= GameState.max_players and not roster.has(id):
+		rpc_auth_result.rpc_id(id, false, "The lobby is full.")
+		if peer != null:
+			peer.disconnect_peer(id)
+		return
+	var entry := _entry(username, skin, primary, secondary)
+	entry["team"] = MatchRules.assign_team(GameState.ruleset, MatchRules.counts_from(_roster_array()))
+	entry["ready"] = false
+	entry["host_player"] = false
+	roster[id] = entry
 	rpc_auth_result.rpc_id(id, true, "Joined the lobby.")
 	status = "%s joined." % username
 	status_message.emit(status)
-	lobby_changed.emit()
-	if roster.size() >= 2:
+	_push_roster()
+	if dedicated and not match_started and roster.size() >= MatchRules.minimum(GameState.ruleset):
 		_begin_match()
 
 
@@ -414,18 +691,67 @@ func rpc_auth(code: String, username: String, skin: String, primary: String, sec
 func rpc_auth_result(ok: bool, message: String) -> void:
 	status = message
 	status_message.emit(status)
-	lobby_changed.emit()
-	if not ok:
+	if ok:
+		active = true
+		GameState.mode = "net"
+	else:
 		shutdown()
+	lobby_changed.emit()
 
 
-@rpc("authority", "reliable")
-func rpc_load_match(map_name: String, roster_array: Array) -> void:
+@rpc("authority", "call_local", "reliable")
+func rpc_load_match(map_name: String, roster_array: Array, ruleset: String) -> void:
 	GameState.mode = "net"
 	GameState.map_id = map_name
+	GameState.ruleset = MatchRules.normalize(ruleset)
 	GameState.roster = roster_array
 	match_started = true
 	SceneFlow.goto_map()
+
+
+@rpc("authority", "reliable")
+func rpc_roster(rows: Array) -> void:
+	if i_am_host():
+		return
+	lobby_rows = rows
+	lobby_changed.emit()
+
+
+@rpc("authority", "reliable")
+func rpc_session(info: Dictionary) -> void:
+	if i_am_host():
+		return
+	GameState.server_name = str(info.get("name", ""))
+	GameState.ruleset = MatchRules.normalize(str(info.get("ruleset", "duel")))
+	GameState.visibility = str(info.get("visibility", "private"))
+	GameState.map_id = str(info.get("map", "dust"))
+	GameState.max_players = int(info.get("max_players", 2))
+	room_code = str(info.get("code", ""))
+	lobby_changed.emit()
+
+
+@rpc("any_peer", "reliable")
+func rpc_set_ready(value: bool) -> void:
+	if not i_am_host() or match_started:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if roster.has(id):
+		roster[id]["ready"] = value
+		_push_roster()
+
+
+@rpc("authority", "call_local", "reliable")
+func rpc_remove_actor(id: int) -> void:
+	if match_node != null and is_instance_valid(match_node) and match_node.has_method("remove_actor"):
+		match_node.remove_actor(id)
+
+
+@rpc("authority", "reliable")
+func rpc_kicked(message: String) -> void:
+	status = message
+	status_message.emit(status)
+	shutdown()
+	lobby_changed.emit()
 
 
 @rpc("any_peer", "reliable")
@@ -442,7 +768,7 @@ func rpc_client_ready() -> void:
 	_try_countdown()
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_countdown(seconds: float) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.begin_countdown(seconds)
@@ -469,45 +795,45 @@ func rpc_shot(origin: Vector3, dirs: Array, weapon_id: String) -> void:
 		match_node.resolve_remote_shot(id, origin, dirs, weapon_id)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_vitals(id: int, hp: float, alive: bool, attacker: int, headshot: bool, from_pos: Vector3) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.apply_remote_vitals(id, hp, alive, attacker, headshot, from_pos)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_scores(kills: Dictionary, deaths: Dictionary, time_left: float, overtime: bool, phase: String) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.apply_scores(kills, deaths, time_left, overtime, phase)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_fx(origin: Vector3, points: Array, normals: Array, surfaces: Array, attacker_id: int, weapon_id: String, headshot: bool, victim_id: int) -> void:
 	ShotFX.play_arrays(origin, points, normals, surfaces, weapon_id)
 	if match_node != null and is_instance_valid(match_node):
 		match_node.notify_fx(attacker_id, headshot, victim_id)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_break(node_name: String) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.break_named(node_name)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_respawn(id: int, pos: Vector3, yaw: float) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.do_respawn(id, pos, yaw)
 
 
-@rpc("authority", "reliable")
+@rpc("authority", "call_local", "reliable")
 func rpc_replace_actor(old_id: int, new_id: int) -> void:
 	if match_node != null and is_instance_valid(match_node):
 		match_node.replace_actor(old_id, new_id)
 
 
 @rpc("authority", "reliable")
-func rpc_resume_state(map_name: String, roster_array: Array, kills: Dictionary, deaths: Dictionary, time_left: float, overtime: bool, phase: String) -> void:
+func rpc_resume_state(map_name: String, roster_array: Array, kills: Dictionary, deaths: Dictionary, time_left: float, overtime: bool, phase: String, ruleset: String) -> void:
 	resume_payload = {
 		"kills": kills,
 		"deaths": deaths,
@@ -517,6 +843,7 @@ func rpc_resume_state(map_name: String, roster_array: Array, kills: Dictionary, 
 	}
 	GameState.mode = "net"
 	GameState.map_id = map_name
+	GameState.ruleset = MatchRules.normalize(ruleset)
 	GameState.roster = roster_array
 	match_started = true
 	countdown_sent = true

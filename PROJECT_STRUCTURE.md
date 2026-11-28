@@ -14,12 +14,14 @@ DustRev/
 │   └── textures/              Procedural PBR maps
 ├── scenes/
 │   ├── boot/boot.tscn         Starts a dedicated server or opens the menu
-│   ├── menu/menu_shell.tscn   Main menu, locker, settings, profile
+│   ├── menu/menu_shell.tscn   Main menu, locker, settings, profile, multiplayer
 │   ├── maps/dust_arena.tscn
 │   ├── maps/neon_facility.tscn
-│   └── dev/validate.tscn      Headless checks used by build.bat
+│   ├── dev/validate.tscn      Headless checks used by build.bat
+│   └── dev/net_probe.tscn     Two-process lobby and match smoke test
 ├── scripts/
 │   ├── autoload/              Input, settings, profile, audio, scene flow, match state, ENet
+│   ├── net/                   Mode rules and the HTTP directory client
 │   ├── boot/
 │   ├── menu/
 │   ├── match/                 Rounds, score, HUD hooks, explosions
@@ -33,6 +35,7 @@ DustRev/
 │   ├── vfx/
 │   ├── ui/                    Glass theme, HUD, pause, results, settings
 │   └── dev/
+├── server/directory.py        HTTP server list, room codes, heartbeats
 └── tools/generate_assets.py   Rebuilds textures and audio
 ```
 

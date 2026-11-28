@@ -47,6 +47,7 @@ func _defaults() -> Dictionary:
 		"music": 0.42,
 		"sfx": 0.8,
 		"weapons": 0.85,
+		"directory_url": "",
 	}
 
 
@@ -101,11 +102,15 @@ func _sanitize() -> void:
 		data["window_mode"] = "windowed"
 	if str(data["aa"]) not in ["off", "msaa2", "msaa4", "msaa8", "fxaa"]:
 		data["aa"] = "msaa4"
+	var directory := str(data.get("directory_url", "")).strip_edges()
+	if directory != "" and not (directory.begins_with("http://") or directory.begins_with("https://")):
+		directory = ""
+	data["directory_url"] = directory.substr(0, 180)
 
 
 func set_value(key: String, value) -> void:
 	data[key] = value
-	if key != "preset":
+	if key != "preset" and key != "directory_url":
 		data["preset"] = "custom"
 	_sanitize()
 	save_settings()
