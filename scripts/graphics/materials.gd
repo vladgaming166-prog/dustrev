@@ -28,7 +28,10 @@ static func apply_quality(level: int) -> void:
 
 
 static func concrete(tint: Color = Color.WHITE) -> StandardMaterial3D:
-	return _surface("concrete_albedo", "concrete_normal", "concrete_rough", 0.02, 0.92, tint)
+	var material := _surface("concrete_albedo", "concrete_normal", "concrete_rough", 0.02, 0.92, tint)
+	material.uv1_scale = Vector3(0.11, 0.11, 0.11)
+	material.normal_scale = 0.35
+	return material
 
 
 static func metal(tint: Color = Color.WHITE) -> StandardMaterial3D:
@@ -43,6 +46,34 @@ static func paint(tint: Color) -> StandardMaterial3D:
 	return _surface("paint_albedo", "paint_normal", "metal_rough", 0.18, 0.58, tint)
 
 
+static func container(tint: Color) -> StandardMaterial3D:
+	var material := _surface("container_albedo", "container_normal", "container_rough", 0.55, 0.46, tint)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+
+static func crate() -> StandardMaterial3D:
+	return _surface("crate_albedo", "crate_normal", "crate_rough", 0.02, 0.78, Color(0.72, 0.58, 0.38))
+
+
+static func hazard() -> StandardMaterial3D:
+	var material := _surface("hazard_albedo", "", "", 0.04, 0.55, Color.WHITE, false)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+
+static func rubber() -> StandardMaterial3D:
+	return _surface("metal_albedo", "metal_normal", "metal_rough", 0.02, 0.92, Color(0.08, 0.08, 0.085), false)
+
+
+static func neon_panel() -> StandardMaterial3D:
+	var material := _surface("panel_albedo", "panel_normal", "panel_rough", 0.15, 0.35, Color(0.75, 0.95, 0.86), false)
+	material.emission_enabled = true
+	material.emission = Color(0.45, 1.0, 0.72)
+	material.emission_energy_multiplier = 2.2
+	return material
+
+
 static func stripe() -> StandardMaterial3D:
 	var material := _surface("stripe_albedo", "", "", 0.05, 0.48, Color.WHITE, false)
 	material.emission_enabled = true
@@ -52,10 +83,10 @@ static func stripe() -> StandardMaterial3D:
 
 
 static func neon_floor() -> StandardMaterial3D:
-	var material := _surface("neon_albedo", "neon_normal", "neon_rough", 0.82, 0.32, Color.WHITE)
+	var material := _surface("neon_albedo", "neon_normal", "neon_rough", 0.35, 0.42, Color(0.28, 0.34, 0.32))
 	material.emission_enabled = true
-	material.emission = Color(0.45, 1.0, 0.7)
-	material.emission_energy_multiplier = 1.8
+	material.emission = Color(0.2, 0.55, 0.38)
+	material.emission_energy_multiplier = 0.42
 	var emission := tex("neon_emission")
 	if emission != null:
 		material.emission_texture = emission

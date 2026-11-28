@@ -211,6 +211,7 @@ func _apply_viewport() -> void:
 			viewport.msaa_3d = Viewport.MSAA_8X
 		"fxaa":
 			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	viewport.use_occlusion_culling = int(data.get("shadow_quality", 2)) >= 1
 	viewport.scaling_3d_scale = f("render_scale")
 	if f("render_scale") < 0.99:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2

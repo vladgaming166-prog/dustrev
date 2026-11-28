@@ -9,7 +9,7 @@ static func build(root: Node3D) -> void:
 	var floor_mat := Materials.neon_floor()
 	var wall := Materials.panel(Color(0.45, 0.5, 0.48))
 	var steel := Materials.metal(Color(0.62, 0.66, 0.64))
-	var dark := Materials.paint(Color(0.08, 0.09, 0.09))
+	var dark := Materials.paint(Color(0.48, 0.52, 0.5))
 	LevelKit.box(geo, Vector3(0, -0.4, 0), Vector3(48, 0.8, 48), floor_mat, "metal")
 	LevelKit.box(geo, Vector3(0, 7.3, 0), Vector3(48, 0.4, 48), dark, "metal", false)
 	LevelKit.box(geo, Vector3(0, 3.6, -24.2), Vector3(48, 7.2, 0.8), wall, "metal")
@@ -18,7 +18,7 @@ static func build(root: Node3D) -> void:
 	LevelKit.box(geo, Vector3(24.2, 3.6, 0), Vector3(0.8, 7.2, 48), wall, "metal")
 	for x in [-7.0, 7.0]:
 		for z in [-7.0, 7.0]:
-			LevelKit.box(geo, Vector3(x, 3.4, z), Vector3(1.3, 6.8, 1.3), steel, "metal")
+			LevelKit.box(geo, Vector3(x, 3.4, z), Vector3(1.3, 6.8, 1.3), wall, "metal")
 	# Balcony ring.
 	LevelKit.box(geo, Vector3(0, 3.35, -16.5), Vector3(30, 0.28, 3.2), wall, "metal")
 	LevelKit.box(geo, Vector3(0, 3.35, 16.5), Vector3(30, 0.28, 3.2), wall, "metal")
@@ -58,6 +58,7 @@ static func build(root: Node3D) -> void:
 	LevelKit.omni(root, Vector3(-16, 3.8, 0), Color(0.5, 1.0, 0.75), 1.3, 7.0)
 	LevelKit.omni(root, Vector3(16, 3.8, 0), Color(0.6, 0.9, 1.0), 1.3, 7.0)
 	LevelKit.dust(root, Vector3(0, 3.0, 0))
+	PropKit.dress_neon(geo)
 	EnvironmentSetup.build(root, "neon")
 	root.set_meta("spawns_a", [Vector3(-18.5, 0.08, 0), Vector3(-16, 0.08, 8)])
 	root.set_meta("spawns_b", [Vector3(18.5, 0.08, 0), Vector3(16, 0.08, -8)])
