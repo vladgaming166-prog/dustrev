@@ -16,16 +16,17 @@ static func build(parent: Node, mood: String) -> WorldEnvironment:
 	sun.add_to_group("dyn_light")
 	sun.rotation_degrees = Vector3(-48, -36, 0)
 	if mood == "neon":
-		sun.light_color = Color(0.75, 0.9, 0.85)
-		sun.light_energy = 0.35
-		sun.rotation_degrees = Vector3(-70, 20, 0)
+		sun.light_color = Color(0.72, 0.9, 0.82)
+		sun.light_energy = 0.55
+		sun.rotation_degrees = Vector3(-58, 28, 0)
 	elif mood == "menu":
-		sun.light_color = Color(0.85, 0.92, 0.9)
-		sun.light_energy = 0.7
-		sun.rotation_degrees = Vector3(-32, 40, 0)
+		sun.light_color = Color(0.9, 0.95, 0.92)
+		sun.light_energy = 0.85
+		sun.rotation_degrees = Vector3(-36, 32, 0)
 	else:
-		sun.light_color = Color(0.92, 0.94, 0.9)
-		sun.light_energy = 1.15
+		sun.light_color = Color(1.0, 0.93, 0.82)
+		sun.light_energy = 1.35
+		sun.rotation_degrees = Vector3(-42, -28, 0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = true
@@ -43,7 +44,8 @@ static func apply(env: Environment, mood: String) -> void:
 	var ao := SettingsManager.b("ao")
 	var ssr := SettingsManager.b("ssr")
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.04
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
 	env.ssao_enabled = ao
 	env.ssao_radius = 1.35
 	env.ssao_intensity = 1.2
@@ -65,44 +67,47 @@ static func apply(env: Environment, mood: String) -> void:
 	env.set("glow_levels/4", 0.35)
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 0.9
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.05
+	_apply_gi(env)
 	env.fog_enabled = fog_on
 	env.volumetric_fog_enabled = fog_on
 	env.volumetric_fog_length = 48.0
 	env.volumetric_fog_anisotropy = 0.15
 	if mood == "neon":
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.012, 0.016, 0.015)
+		env.background_mode = Environment.BG_SKY
+		env.sky = _sky(Color(0.03, 0.07, 0.06), Color(0.1, 0.22, 0.16), "neon")
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.16, 0.2, 0.18)
-		env.ambient_light_energy = 0.42
-		env.fog_light_color = Color(0.35, 0.62, 0.48)
-		env.fog_density = 0.004
-		env.volumetric_fog_density = 0.011
-		env.volumetric_fog_albedo = Color(0.55, 0.75, 0.65)
-		env.volumetric_fog_emission = Color(0.02, 0.08, 0.05)
+		env.ambient_light_color = Color(0.35, 0.48, 0.42)
+		env.ambient_light_energy = 1.05
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.fog_light_color = Color(0.25, 0.55, 0.4)
+		env.fog_density = 0.003
+		env.volumetric_fog_density = 0.012
+		env.volumetric_fog_albedo = Color(0.45, 0.7, 0.58)
+		env.volumetric_fog_emission = Color(0.03, 0.1, 0.06)
 	elif mood == "menu":
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.015, 0.018, 0.018)
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.2, 0.23, 0.22)
-		env.ambient_light_energy = 0.55
-		env.fog_light_color = Color(0.45, 0.55, 0.5)
-		env.fog_density = 0.006
-		env.volumetric_fog_density = 0.008
-		env.volumetric_fog_albedo = Color(0.6, 0.68, 0.64)
+		env.background_mode = Environment.BG_SKY
+		env.sky = _sky(Color(0.03, 0.04, 0.04), Color(0.12, 0.16, 0.14), "menu")
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.7
+		env.ambient_light_sky_contribution = 0.8
+		env.fog_light_color = Color(0.35, 0.45, 0.4)
+		env.fog_density = 0.004
+		env.volumetric_fog_density = 0.006
+		env.volumetric_fog_albedo = Color(0.5, 0.58, 0.54)
 	else:
 		env.background_mode = Environment.BG_SKY
-		env.sky = _sky(Color(0.02, 0.025, 0.026), Color(0.16, 0.18, 0.16))
+		env.sky = _sky(Color(0.16, 0.28, 0.42), Color(0.78, 0.62, 0.42), "dust")
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.55
-		env.ambient_light_sky_contribution = 0.75
-		env.fog_light_color = Color(0.62, 0.66, 0.62)
-		env.fog_density = 0.0028
-		env.fog_aerial_perspective = 0.25
-		env.volumetric_fog_density = 0.0055
-		env.volumetric_fog_albedo = Color(0.7, 0.72, 0.7)
+		env.ambient_light_energy = 0.85
+		env.ambient_light_sky_contribution = 0.85
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.fog_light_color = Color(0.72, 0.64, 0.5)
+		env.fog_density = 0.0022
+		env.fog_aerial_perspective = 0.35
+		env.volumetric_fog_density = 0.006
+		env.volumetric_fog_albedo = Color(0.78, 0.7, 0.58)
 
 
 static func refresh_tree(tree: SceneTree) -> void:
@@ -134,13 +139,39 @@ static func refresh_light(light: Light3D) -> void:
 			light.shadow_blur = 1.2
 
 
-static func _sky(top: Color, horizon: Color) -> Sky:
+static func _apply_gi(env: Environment) -> void:
+	var quality := int(SettingsManager.data.get("shadow_quality", 2))
+	var enabled := DisplayServer.get_name() != "headless" and quality >= 2
+	env.sdfgi_enabled = enabled
+	if not enabled:
+		return
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.25 if quality >= 3 else 0.45
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_bounce_feedback = 0.45
+	env.sdfgi_energy = 0.7
+	env.sdfgi_normal_bias = 1.1
+	env.sdfgi_probe_bias = 1.1
+
+
+static func _sky(top: Color, horizon: Color, mood: String = "dust") -> Sky:
 	var sky := Sky.new()
+	var panorama := Materials.tex("sky_%s" % mood)
+	if panorama != null:
+		var material := PanoramaSkyMaterial.new()
+		material.panorama = panorama
+		material.energy_multiplier = 1.15
+		sky.sky_material = material
+		return sky
 	var material := ProceduralSkyMaterial.new()
 	material.sky_top_color = top
 	material.sky_horizon_color = horizon
-	material.ground_bottom_color = Color(0.01, 0.012, 0.012)
-	material.ground_horizon_color = horizon.darkened(0.45)
-	material.sun_angle_max = 14.0
+	material.sky_curve = 0.12
+	material.sky_energy_multiplier = 1.05
+	material.ground_bottom_color = Color(0.08, 0.07, 0.06)
+	material.ground_horizon_color = horizon.darkened(0.35)
+	material.ground_curve = 0.08
+	material.sun_angle_max = 22.0
+	material.sun_curve = 0.08
 	sky.sky_material = material
 	return sky
