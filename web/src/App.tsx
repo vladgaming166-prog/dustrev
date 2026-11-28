@@ -38,7 +38,13 @@ function Shell() {
     if (!(canvas instanceof HTMLCanvasElement)) return
     const game = new GameHost(canvas)
     game.onHud = setHud
-    void game.start().then(() => setHost(game))
+    const boot = document.getElementById("boot")
+    boot?.classList.add("hidden")
+    void game.start().then(() => setHost(game)).catch((error) => {
+      const message = document.getElementById("boot-msg")
+      if (message) message.textContent = error instanceof Error ? error.message : "DustRev could not start the graphics device."
+      boot?.classList.remove("hidden")
+    })
     return () => game.dispose()
   }, [])
   useEffect(() => {

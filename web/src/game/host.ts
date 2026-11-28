@@ -71,6 +71,10 @@ export class GameHost {
   hud: HudState = emptyHud()
   onHud: (hud: HudState) => void = () => undefined
   private engine: Engine | WebGPUEngine | null = null
+  private webgpu = false
+  private heavy: { dispose: () => void }[] = []
+  private renderFailures = 0
+  private frames = 0
   private scene: Scene | null = null
   private camera: FreeCamera | null = null
   private shadow: ShadowGenerator | null = null
@@ -147,14 +151,7 @@ export class GameHost {
   }
 
   async start(): Promise<void> {
-    const gpu = await WebGPUEngine.IsSupportedAsync
-    if (gpu) {
-      const engine = new WebGPUEngine(this.canvas, { antialias: true, adaptToDeviceRatio: false })
-      await engine.initAsync()
-      this.engine = engine
-    } else {
-      this.engine = new Engine(this.canvas, true, { stencil: true, adaptToDeviceRatio: false, powerPreference: "high-performance" })
-    }
+    this.engine = await this.makeEngine()
     window.addEventListener("mousemove", this.boundMove)
     window.addEventListener("mousedown", this.boundDown)
     window.addEventListener("mouseup", this.boundUp)
@@ -162,6 +159,49 @@ export class GameHost {
     window.addEventListener("keyup", this.boundKeyUp)
     document.addEventListener("pointerlockchange", this.boundLock)
     this.canvas.addEventListener("contextmenu", (event) => event.preventDefault())
+  }
+
+  private async makeEngine(): Promise<Engine | WebGPUEngine> {
+    // A WebGPU context cannot be replaced on the same canvas, and on some desktop GPUs
+    // the first WebGPU frame stays black. WebGL2 is the path that actually draws the maps.
+    this.webgpu = false
+    try {
+      return new Engine(this.canvas, false, {
+        stencil: true,
+        antialias: false,
+        adaptToDeviceRatio: false,
+        powerPreference: "high-performance",
+        failIfMajorPerformanceCaveat: false,
+      })
+    } catch (error) {
+      console.error(error)
+      throw new Error("DustRev could not open a graphics device. Turn on hardware acceleration, or open the game in a current version of Chrome, Edge, or Firefox.")
+    }
+  }
+
+  private dropHeavy(): void {
+    for (const item of this.heavy) {
+      try { item.dispose() } catch { /* the effect is already gone */ }
+    }
+    this.heavy = []
+    this.shadow = null
+    if (this.scene && !this.scene.isDisposed) this.scene.environmentTexture = null
+  }
+
+  private async confirmPicture(): Promise<void> {
+    const engine = this.engine
+    const scene = this.scene
+    if (!engine || !scene || scene.isDisposed || this.heavy.length === 0) return
+    try {
+      const x = Math.max(0, Math.floor(engine.getRenderWidth() * 0.5))
+      const y = Math.max(0, Math.floor(engine.getRenderHeight() * 0.22))
+      const pixels = await engine.readPixels(x, y, 1, 1)
+      if (this.scene !== scene || scene.isDisposed) return
+      const bytes = pixels instanceof Uint8Array ? pixels : new Uint8Array(pixels.buffer, pixels.byteOffset, 4)
+      if (bytes[0] + bytes[1] + bytes[2] < 18) this.dropHeavy()
+    } catch (error) {
+      console.warn("Frame check skipped.", error)
+    }
   }
 
   async showMenu(): Promise<void> {
@@ -285,10 +325,11 @@ export class GameHost {
     this.viewWeapon = ""
     this.scene?.dispose()
     const scene = new Scene(this.engine)
-    scene.clearColor = new Color4(0.02, 0.025, 0.024, 1)
+    scene.ambientColor = new Color3(0.28, 0.28, 0.26)
+    scene.clearColor = new Color4(0.11, 0.12, 0.12, 1)
     scene.fogMode = Scene.FOGMODE_EXP2
-    scene.fogDensity = mapId === "neon" ? 0.012 : 0.02
-    scene.fogColor = mapId === "neon" ? new Color3(0.03, 0.05, 0.045) : new Color3(0.07, 0.07, 0.065)
+    scene.fogDensity = mapId === "neon" ? 0.006 : 0.008
+    scene.fogColor = mapId === "neon" ? new Color3(0.07, 0.1, 0.09) : new Color3(0.16, 0.15, 0.13)
     scene.collisionsEnabled = false
     const camera = new FreeCamera("camera", new Vector3(0, 1.6, 5), scene)
     camera.minZ = 0.04
@@ -296,11 +337,11 @@ export class GameHost {
     this.camera = camera
     this.scene = scene
     const hemi = new HemisphericLight("sky", new Vector3(0.2, 1, 0.3), scene)
-    hemi.intensity = 0.35
-    hemi.groundColor = new Color3(0.02, 0.03, 0.025)
+    hemi.intensity = 0.9
+    hemi.groundColor = new Color3(0.08, 0.08, 0.07)
     const sun = new DirectionalLight("sun", new Vector3(-0.4, -1, -0.25), scene)
     sun.position = new Vector3(18, 28, 12)
-    sun.intensity = mapId === "neon" ? 1.1 : 1.6
+    sun.intensity = mapId === "neon" ? 1.35 : 1.8
     try {
       const hdr = new HDRCubeTexture("/assets/hdri/workshop.hdr", scene, 256, false, true, false, true)
       scene.environmentTexture = hdr
@@ -314,30 +355,43 @@ export class GameHost {
       if (texture instanceof Texture) texture.anisotropicFilteringLevel = anisotropy
     })
     this.engine.setHardwareScalingLevel(1 / Math.max(0.5, settings.renderScale))
-    if (settings.shadows) {
-      const shadow = new ShadowGenerator(settings.shadowSize, sun)
-      shadow.usePercentageCloserFiltering = true
-      shadow.filteringQuality = ShadowGenerator.QUALITY_MEDIUM
-      this.shadow = shadow
+    this.heavy = []
+    this.renderFailures = 0
+    this.frames = 0
+    if (settings.shadows && !this.webgpu) {
+      try {
+        const shadow = new ShadowGenerator(Math.min(settings.shadowSize, 2048), sun)
+        shadow.usePercentageCloserFiltering = true
+        shadow.filteringQuality = ShadowGenerator.QUALITY_MEDIUM
+        this.shadow = shadow
+        this.heavy.push(shadow)
+      } catch (error) {
+        console.warn("Shadows disabled.", error)
+        this.shadow = null
+      }
     } else this.shadow = null
     try {
       const pipe = new DefaultRenderingPipeline("pipe", true, scene, [camera])
-      pipe.bloomEnabled = settings.bloom > 0
+      pipe.samples = 1
+      pipe.bloomEnabled = settings.bloom > 0 && !this.webgpu
       pipe.bloomWeight = settings.bloom
       pipe.bloomThreshold = 0.75
-      pipe.fxaaEnabled = settings.aa
+      pipe.fxaaEnabled = settings.aa && !this.webgpu
       pipe.imageProcessing.toneMappingEnabled = true
       pipe.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES
-      pipe.imageProcessing.exposure = 1.05
-      pipe.imageProcessing.contrast = 1.08
-      if (settings.ao) {
+      pipe.imageProcessing.exposure = 1.25
+      pipe.imageProcessing.contrast = 1.04
+      this.heavy.push(pipe)
+      if (settings.ao && !this.webgpu) {
         const ssao = new SSAO2RenderingPipeline("ssao", scene, { ssaoRatio: 0.5, blurRatio: 0.5 }, [camera], false)
         ssao.radius = 1.4
         ssao.totalStrength = 0.85
         ssao.base = 0.08
+        this.heavy.push(ssao)
       }
     } catch (error) {
       console.warn("Rendering pipeline fell back.", error)
+      this.dropHeavy()
     }
     if (mapId) {
       const probe = new MatchSim(mapId, "duel")
@@ -357,8 +411,17 @@ export class GameHost {
       }
       const dt = Math.min(0.05, (now - this.stepClock) / 1000 || 0.016)
       this.stepClock = now
-      this.frame(dt)
-      this.scene.render()
+      try {
+        this.frame(dt)
+        this.scene.render()
+        this.renderFailures = 0
+        this.frames += 1
+        if (this.frames === 24) void this.confirmPicture()
+      } catch (error) {
+        this.renderFailures += 1
+        console.error(error)
+        if (this.renderFailures === 1) this.dropHeavy()
+      }
       this.loop = requestAnimationFrame(tick)
     }
     this.stepClock = performance.now()
